@@ -1,0 +1,39 @@
+name: Tax forms
+
+# Looks for new IRS forms once a week and adds them to the app.
+on:
+  schedule:
+    - cron: "20 14 * * 2"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["tools/forms.mjs", "tools/layout.mjs", ".github/workflows/tax-forms.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tax-forms
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --silent
+      - run: node tools/forms.mjs
+      - name: Save anything new
+        run: |
+          git config user.name "tax-forms-bot"
+          git config user.email "tax-forms-bot@users.noreply.github.com"
+          git add docs/forms
+          if ! git diff --cached --quiet; then
+            git commit -q -m "Tax forms: checked irs.gov"
+            git pull -q --rebase && git push -q
+          fi

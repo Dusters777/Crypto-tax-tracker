@@ -13,9 +13,10 @@ export function isLong(acq, sold, tz) {             // more than one year: sold 
   const [y, m, d] = ymd(acq, tz).split("-"); return ymd(sold, tz) > `${+y + 1}-${m}-${m === "02" && d === "29" ? "29" : d}`;
 }
 /* steps:
-   {k:"in",   ts, pool, a, q, cost, ev, why, income, unknown}   coins arrive with a cost
+   {k:"in",   ts, pool, a, q, cost, acq, ev, why, income, unknown}  coins arrive with a cost
    {k:"out",  ts, pool, a, q, usd,  ev, why}                    coins are sold, swapped or spent for usd
    {k:"move", ts, pool, to, a, q, qIn, ts2, ev}                 coins go to another wallet of yours and keep their cost and dates
+   {k:"morph",ts, pool, to, a, q, b, qIn, ev}                   a coin changes form and keeps its cost and dates
    {k:"gone", ts, pool, a, q, ev}                               coins leave and nothing is taxed                                   */
 export function run(steps, tz = "UTC") {
   const pools = new Map(), rows = [], income = [], gone = [], seq = new Map(steps.map((s, i) => [s, i]));
@@ -29,13 +30,17 @@ export function run(steps, tz = "UTC") {
     }
     return { out, short: need > 0 && !tiny(need, q) ? need : 0 };
   };
-  const order = { in: 0, move: 1, out: 2, gone: 3 };
+  const order = { in: 0, move: 1, morph: 1, out: 2, gone: 3 };
   const list = [...steps].sort((x, y) => x.ts - y.ts || (x.ev === y.ev ? seq.get(x) - seq.get(y) : order[x.k] - order[y.k] || seq.get(x) - seq.get(y)));
   for (const s of list) {
     if (!(s.q > 0)) continue;
     if (s.k === "in") {
-      put(s.pool, s.a, { q: s.q, cost: s.cost || 0, ts: s.ts, ev: s.ev, from: s.pool, how: s.why, unknown: s.unknown ? 1 : 0 });
+      put(s.pool, s.a, { q: s.q, cost: s.cost || 0, ts: s.acq ?? s.ts, ev: s.ev, from: s.pool, how: s.why, unknown: s.unknown ? 1 : 0 });
       if (s.income) income.push({ ts: s.ts, a: s.a, q: s.q, usd: s.cost || 0, ev: s.ev, pool: s.pool, why: s.why });
+    } else if (s.k === "morph") {                     // a renamed or wrapped coin keeps its cost and dates
+      const { out, short } = take(s.pool, s.a, s.q), f = s.qIn / s.q;
+      if (short) out.push({ q: short, cost: 0, ts: s.ts, ev: s.ev, from: s.pool, how: "?", unknown: 1, missing: 1 });
+      for (const x of out) put(s.to, s.b, { ...x, q: x.q * f });
     } else if (s.k === "move") {
       const { out, short } = take(s.pool, s.a, s.q), qIn = Math.min(s.qIn ?? s.q, s.q), f = qIn / s.q;
       if (short) out.push({ q: short, cost: 0, ts: s.ts, ev: s.ev, from: s.pool, how: "?", unknown: 1, missing: 1 });
