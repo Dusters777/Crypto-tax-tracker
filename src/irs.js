@@ -3,7 +3,7 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 const INK = rgb(0.05, 0.1, 0.35), BLACK = rgb(0, 0, 0), GREY = rgb(0.45, 0.45, 0.45);
 const ansi = (s) => String(s ?? "").replace(/[\u2018\u2019]/g, "'").replace(/\u2026/g, "...").replace(/[^\x20-\x7e\xa1-\xff]/g, "?");
 export const cash = (v) => { const a = Math.abs(v), s = a.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); return a < 0.005 ? "0.00" : v < 0 ? `(${s})` : s; };
-export const LINE = { A: "1b", G: "1b", B: "2", H: "2", C: "3", I: "3", D: "8b", J: "8b", E: "9", K: "9", F: "10", L: "10" };
+import { LINE } from "./lines.js"; export { LINE };
 const SHORT = "ABCGHI";
 // rows: [{box, desc, id, acq, sold, usd, cost, gain}] with amounts already rounded to cents and dates as mm/dd/yyyy
 export async function makeForms({ year, rows, name = "", forms, pdfs, carry = 0, only = true, limit = 3000, mode = "auto" }) {
