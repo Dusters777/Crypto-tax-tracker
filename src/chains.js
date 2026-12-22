@@ -7,13 +7,13 @@ import { ripemd160 } from "@noble/hashes/legacy.js";
 import { base58, bech32, createBase58check } from "@scure/base";
 
 export const CHAINS = {
-  ethereum: { name: "Ethereum", sym: "ETH", kind: "evm", api: "https://eth.blockscout.com/api", tx: "https://etherscan.io/tx/" },
-  base: { name: "Base", sym: "ETH", kind: "evm", api: "https://base.blockscout.com/api", tx: "https://basescan.org/tx/" },
-  arbitrum: { name: "Arbitrum", sym: "ETH", kind: "evm", api: "https://arbitrum.blockscout.com/api", tx: "https://arbiscan.io/tx/" },
-  optimism: { name: "Optimism", sym: "ETH", kind: "evm", api: "https://explorer.optimism.io/api", tx: "https://optimistic.etherscan.io/tx/" },
-  polygon: { name: "Polygon", sym: "POL", kind: "evm", api: "https://polygon.blockscout.com/api", tx: "https://polygonscan.com/tx/" },
+  ethereum: { name: "Ethereum", sym: "ETH", kind: "evm", id: 1, mor: "eth", api: "https://eth.blockscout.com/api", tx: "https://etherscan.io/tx/" },
+  base: { name: "Base", sym: "ETH", kind: "evm", mor: "base", api: "https://base.blockscout.com/api", tx: "https://basescan.org/tx/" },
+  arbitrum: { name: "Arbitrum", sym: "ETH", kind: "evm", mor: "arbitrum", api: "https://arbitrum.blockscout.com/api", tx: "https://arbiscan.io/tx/" },
+  optimism: { name: "Optimism", sym: "ETH", kind: "evm", mor: "optimism", api: "https://optimism.blockscout.com/api", tx: "https://optimistic.etherscan.io/tx/" },
+  polygon: { name: "Polygon", sym: "POL", kind: "evm", id: 137, mor: "polygon", api: "https://polygon.blockscout.com/api", tx: "https://polygonscan.com/tx/" },
   ink: { name: "Ink", sym: "ETH", kind: "evm", api: "https://explorer.inkonchain.com/api", tx: "https://explorer.inkonchain.com/tx/" },
-  bsc: { name: "BNB Chain", sym: "BNB", kind: "bsc", tx: "https://bscscan.com/tx/" },
+  bsc: { name: "BNB Chain", sym: "BNB", kind: "mor", mor: "bsc", need: "moralis", tx: "https://bscscan.com/tx/" },
   xdc: { name: "XDC Network", sym: "XDC", kind: "evm", id: 50, need: "etherscan", tx: "https://xdcscan.com/tx/" },
   bitcoin: { name: "Bitcoin", sym: "BTC", kind: "btc", tx: "https://mempool.space/tx/" },
   solana: { name: "Solana", sym: "SOL", kind: "sol", need: "helius", tx: "https://solscan.io/tx/" },
@@ -34,15 +34,16 @@ export const secretLike = (s) => { const w = s.trim().split(/\s+/); return (w.le
 export const normAddr = (chain, a) => { a = a.trim(); if (/^xdc/i.test(a)) a = "0x" + a.slice(3); return EVM.includes(chain) ? a.toLowerCase() : a; };
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-const lastCall = {};
-export async function get(url, { body, headers, gap = 220, tries = 4, tell } = {}) {
-  const host = new URL(url).host;
+const lastCall = {}, slow = {}, group = (h) => (/blockscout\.com$/.test(h) ? "blockscout.com" : h);
+// Asks politely: one request at a time for each site, and slower whenever the site says it's busy
+export async function get(url, { body, headers, gap = 220, tries = 9, tell } = {}) {
+  const host = new URL(url).host, g = group(host); let lost = 0;
   for (let i = 0; ; i++) {
-    const due = (lastCall[host] || 0) + gap - Date.now(); lastCall[host] = Math.max(Date.now(), (lastCall[host] || 0) + gap); if (due > 0) await wait(due);
-    let r; try { r = await fetch(url, body ? { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } } : headers ? { headers } : undefined); } catch (e) { if (i >= tries - 1) throw new Error(`${host} didn't answer. Check your connection and try again.`); await wait(900 * 2 ** i); continue; }
-    if (r.status === 429 || r.status >= 500) { if (i >= tries - 1) throw new Error(`${host} is busy (${r.status}). Wait a few minutes and try again.`); tell?.("The explorer asked us to slow down. Waiting…"); await wait(1500 * 2 ** i); continue; }
+    const pace = Math.max(gap, slow[g] || 0), due = (lastCall[g] || 0) + pace - Date.now(); lastCall[g] = Math.max(Date.now(), (lastCall[g] || 0) + pace); if (due > 0) await wait(due);
+    let r; try { r = await fetch(url, body ? { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } } : headers ? { headers } : undefined); } catch (e) { if (++lost > 3 || i >= tries - 1) throw new Error(`${host} didn't answer. Check your connection and try again.`); await wait(1200 * 2 ** lost); continue; }
+    if (r.status === 429 || r.status >= 500) { if (i >= tries - 1 || (r.status !== 429 && i >= 4)) throw new Error(`${host} is busy (${r.status}). Wait a few minutes and try again.`); const ms = Math.min(45000, 2500 * 2 ** Math.min(i, 5)); if (r.status === 429) slow[g] = Math.min(3000, Math.max(gap, slow[g] || 0) * 1.6); tell?.(`The explorer is busy. Trying again in ${Math.round(ms / 1000)} seconds`); lastCall[g] = Date.now() + ms - pace; continue; }
     const t = await r.text(); let j; try { j = JSON.parse(t); } catch { throw new Error(`${host} sent something unexpected (${r.status}).`); }
-    if (!r.ok) { const e = new Error(j.message || j.error?.message || j.title || j.error || `${host} said ${r.status}`); e.status = r.status; e.body = j; throw e; }
+    if (!r.ok) { const e = new Error(r.status === 401 || r.status === 403 ? `${host} didn't accept the key (${r.status}). Check it under Settings.` : j.message || j.error?.message || j.title || j.error || `${host} said ${r.status}`); e.status = r.status; e.body = j; throw e; }
     return j;
   }
 }
@@ -51,13 +52,17 @@ const ev = (chain, w, hash, ts) => ({ id: `${chain}:${hash}:${w.id}`, ts, hash, 
 const done = (m) => [...m.values()].filter((e) => e.in.length || e.out.length || e.fee).sort((a, b) => a.ts - b.ts);
 
 // ---------------------------------------------------------------- Ethereum-style networks
-async function evm(w, C, ctx) {
-  const me = w.address, base = C.api || `https://api.etherscan.io/v2/api`, extra = C.api ? "" : `&chainid=${C.id}&apikey=${ctx.keys.etherscan}`, size = C.api ? 1000 : 1000;
+async function evm(w, C, ctx) {                      // the free explorer first, then any source you have a key for
+  const ways = [...(C.api ? [() => scan(w, C, ctx, C.api, "")] : []), ...(C.id && ctx.keys.etherscan ? [() => scan(w, C, ctx, "https://api.etherscan.io/v2/api", `&chainid=${C.id}&apikey=${ctx.keys.etherscan}`)] : []), ...(C.mor && ctx.keys.moralis ? [() => moralis(w, C, ctx)] : [])]; let err;
+  for (const f of ways) try { return await f(); } catch (e) { err ||= e; } if (C.mor && !ctx.keys.moralis) err.message += " A free Moralis key gives the app a second source for this network."; throw err;
+}
+async function scan(w, C, ctx, base, extra) {
+  const me = w.address, own = !extra, size = own ? 2000 : 1000;
   const list = async (action, label) => {
     const all = []; let start = 0, seen = new Set();
     for (let page = 1; ; page++) {
       ctx.tell(`${label}: ${all.length} read so far`);
-      const j = await get(`${base}?module=account&action=${action}&address=${me}&startblock=${start}&endblock=999999999&page=${page}&offset=${size}&sort=asc${extra}`, { gap: C.api ? 260 : 420, tell: ctx.tell });
+      const j = await get(`${base}?module=account&action=${action}&address=${me}&startblock=${start}&endblock=999999999&page=${page}&offset=${size}&sort=asc${extra}`, { gap: own ? 320 : 420, tell: ctx.tell });
       if (!Array.isArray(j.result)) { if (/no (transactions|token transfers|internal transactions|records)/i.test(j.message + " " + j.result)) break; if (/not (found|supported)/i.test(j.message || "")) break; throw new Error(typeof j.result === "string" && j.result ? j.result : j.message || "The explorer didn't return a list."); }
       let add = 0; for (const x of j.result) { const k = [x.hash || x.transactionHash, x.logIndex ?? x.index ?? x.traceId ?? "", x.from, x.to, x.value, x.contractAddress, x.tokenID ?? ""].join("|"); if (seen.has(k) && (x.logIndex ?? x.index ?? x.traceId)) continue; seen.add(k); all.push(x); add++; }
       if (j.result.length < size) break;
@@ -81,23 +86,19 @@ async function evm(w, C, ctx) {
   let bal = null; try { const b = await get(`${base}?module=account&action=balance&address=${me}${extra}`, { gap: 420 }); if (/^\d+$/.test(b.result)) bal = { [C.sym]: amt(b.result, 18) }; } catch {}
   return { events: done(m), bal };
 }
-async function bsc(w, C, ctx) {
-  const me = w.address, low = (s) => (s || "").toLowerCase(), m = new Map(), at = (h, t) => { let e = m.get(h); if (!e) m.set(h, (e = ev("bsc", w, h, +t))); return e; };
-  const page = async (what, pick) => { const all = [], seen = new Set(); let t = ""; for (let i = 0; i < 400; i++) { ctx.tell(`${what[1]}: ${all.length} read so far`); const l = pick(await get(`https://api.binplorer.com/${what[0]}/${me}?apiKey=freekey&limit=100${t ? "&timestamp=" + t : ""}`, { gap: 600, tell: ctx.tell })) || []; let n = 0; for (const x of l) { const k = JSON.stringify([x.transactionHash || x.hash, x.from, x.to, x.value, x.tokenInfo?.address, x.logIndex ?? ""]); if (!seen.has(k)) { seen.add(k); all.push(x); n++; } } if (l.length < 100 || !n) break; t = l.at(-1).timestamp; } return all; };
-  for (const x of await page(["getAddressTransactions", "Transactions"], (j) => (Array.isArray(j) ? j : j.operations))) {
-    const mine = low(x.from) === me, e = at(x.hash || x.transactionHash, x.timestamp); if (mine) { e.mine = 1; e.method = x.input && x.input !== "0x" ? x.input.slice(0, 10) : ""; } if (x.success === false) { e.failed = 1; continue; }
-    const q = +x.value; if (q > 0) { if (low(x.to) === me && !mine) e.in.push({ a: "BNB", q, cp: low(x.from) }); if (mine && low(x.to) !== me) e.out.push({ a: "BNB", q, cp: low(x.to) }); }
-  }
-  for (const x of await page(["getAddressHistory", "Tokens"], (j) => j.operations)) {
-    if (x.type !== "transfer" || !x.tokenInfo) continue; const q = amt(x.value, +x.tokenInfo.decimals || 0); if (!(q > 0)) continue;
-    const e = at(x.transactionHash, x.timestamp), a = tokenId(ctx.reg, "bsc", x.tokenInfo.address, x.tokenInfo.symbol, x.tokenInfo.name);
-    if (low(x.to) === me && low(x.from) !== me) e.in.push({ a, q, cp: low(x.from) }); if (low(x.from) === me && low(x.to) !== me) e.out.push({ a, q, cp: low(x.to) });
-  }
-  // The free token list has no fees and misses BNB a swap pays back, so ask a public node about each transaction you sent
-  const mine = [...m.values()].filter((e) => e.mine); let n = 0;
-  for (const e of mine) { if (n++ % 10 === 0) ctx.tell(`Fees: ${n - 1} of ${mine.length}`); try { const r = (await get("https://bsc-rpc.publicnode.com", { body: { jsonrpc: "2.0", id: 1, method: "eth_getTransactionReceipt", params: [e.hash] }, gap: 60 })).result; if (r) { e.fee = { a: "BNB", q: (parseInt(r.gasUsed, 16) * parseInt(r.effectiveGasPrice || "0x0", 16)) / 1e18 }; if (r.status === "0x0") { e.failed = 1; e.in = []; e.out = []; } } } catch { break; } }
-  const back = mine.filter((e) => e.out.some((x) => x.a !== "BNB") && !e.in.length && e.method);
-  return { events: done(m), bal: null, note: back.length ? `${back.length} BNB Chain ${back.length === 1 ? "swap" : "swaps"} may have paid you BNB that this free source doesn't list. Check them under Needs a look.` : "" };
+export function morEvent(w, C, x, ctx) {
+  const me = w.address, low = (v) => (v || "").toLowerCase(), e = ev(w.chain, w, x.hash, Math.floor(Date.parse(x.block_timestamp) / 1000)); if (low(x.from_address) === me) { e.mine = 1; e.to = low(x.to_address); e.method = x.method_label || ""; e.fee = { a: C.sym, q: x.transaction_fee != null ? +x.transaction_fee : amt(x.receipt_gas_used, 0) * amt(x.gas_price, 18) }; }
+  if (String(x.receipt_status) === "0") { e.failed = 1; return e; }
+  const add = (t, a, q) => { if (!(q > 0)) return; if (low(t.to_address) === me && low(t.from_address) !== me) e.in.push({ a, q, cp: low(t.from_address) }); if (low(t.from_address) === me && low(t.to_address) !== me) e.out.push({ a, q, cp: low(t.to_address) }); };
+  for (const t of x.native_transfers || []) add(t, C.sym, t.value_formatted != null ? +t.value_formatted : amt(t.value, 18));
+  for (const t of x.erc20_transfers || []) { const a = tokenId(ctx.reg, w.chain, t.address, t.token_symbol, t.token_name); if ((t.possible_spam || x.possible_spam) && ctx.reg[a] && ctx.reg[a].spam == null) ctx.reg[a].spam = 1; add(t, a, t.value_formatted != null ? +t.value_formatted : amt(t.value, +t.token_decimals || 0)); }
+  return e;
+}
+async function moralis(w, C, ctx) {
+  const M = "https://deep-index.moralis.io/api/v2.2", o = { headers: { "X-API-Key": ctx.keys.moralis }, gap: 180, tell: ctx.tell }, m = new Map(); let cursor = "";
+  do { const j = await get(`${M}/wallets/${w.address}/history?chain=${C.mor}&order=ASC&limit=100${cursor ? "&cursor=" + encodeURIComponent(cursor) : ""}`, o); for (const x of j.result || []) { const e = morEvent(w, C, x, ctx); m.set(e.hash, e); } cursor = j.cursor || ""; ctx.tell(`${C.name}: ${m.size} transactions read`); } while (cursor);
+  let bal = null; try { bal = { [C.sym]: amt((await get(`${M}/${w.address}/balance?chain=${C.mor}`, o)).balance, 18) }; } catch {}
+  return { events: done(m), bal };
 }
 
 // ---------------------------------------------------------------- Bitcoin, including extended public keys from Trezor and others
@@ -109,8 +110,9 @@ export function btcAddresses(xpub, branch, from, n) {
   return out;
 }
 async function btc(w, C, ctx) {
-  const api = "https://mempool.space/api", own = new Set(), raw = new Map();
-  const read = async (a) => { const s = (await get(`${api}/address/${a}`, { gap: 260, tell: ctx.tell })).chain_stats; if (!s.tx_count) return 0; own.add(a); let last = ""; for (;;) { const l = await get(`${api}/address/${a}/txs/chain${last ? "/" + last : ""}`, { gap: 260, tell: ctx.tell }); for (const x of l) raw.set(x.txid, x); if (l.length < 25) break; last = l.at(-1).txid; ctx.tell(`Bitcoin: ${raw.size} transactions read`); } bal += (s.funded_txo_sum - s.spent_txo_sum) / 1e8; return s.tx_count; };
+  const hosts = ["https://mempool.space/api", "https://blockstream.info/api"], own = new Set(), raw = new Map(); let turn = 0;
+  const ask = async (path) => { let err; for (let k = 0; k < 2; k++) { const h = hosts[(turn + k) % 2]; try { const j = await get(h + path, { gap: 250, tries: k ? 6 : 1, tell: ctx.tell }); if (!k) turn++; return j; } catch (e) { err = e; } } throw err; };
+  const read = async (a) => { const s = (await ask(`/address/${a}`)).chain_stats; if (!s.tx_count) return 0; own.add(a); let last = ""; for (;;) { const l = await ask(`/address/${a}/txs/chain${last ? "/" + last : ""}`); for (const x of l) raw.set(x.txid, x); if (l.length < 25) break; last = l.at(-1).txid; ctx.tell(`Bitcoin: ${raw.size} transactions read`); } bal += (s.funded_txo_sum - s.spent_txo_sum) / 1e8; return s.tx_count; };
   let bal = 0;
   if (/^[xyz]pub/.test(w.address)) for (const b of [0, 1]) for (let i = 0, gap = 0; gap < 20; i++) { const [a] = btcAddresses(w.address, b, i, 1); ctx.tell(`Bitcoin: checking address ${i + 1}${b ? " (change)" : ""}`); (await read(a)) ? (gap = 0) : gap++; own.add(a); }
   else { await read(w.address); own.add(w.address); }
@@ -240,7 +242,7 @@ async function dag(w, C, ctx) {
   let bal = null; try { bal = { DAG: (await get(`${B}/addresses/${w.address}/balance`)).data.balance / 1e8 }; } catch {}
   return { events: done(m), bal };
 }
-const READ = { evm, bsc, btc, sol, xrp, xlm, ada, dot, dag };
+const READ = { evm, mor: moralis, btc, sol, xrp, xlm, ada, dot, dag };
 export async function pull(w, ctx) {                 // ctx: {keys, reg, tell}
   const C = CHAINS[w.chain]; if (C.need && !ctx.keys[C.need]) { const e = new Error(`${C.name} needs a free key first.`); e.need = C.need; throw e; }
   return READ[C.kind](w, C, ctx);
