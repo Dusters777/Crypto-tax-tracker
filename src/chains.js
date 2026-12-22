@@ -10,7 +10,7 @@ export const CHAINS = {
   ethereum: { name: "Ethereum", sym: "ETH", kind: "evm", id: 1, mor: "eth", api: "https://eth.blockscout.com/api", tx: "https://etherscan.io/tx/" },
   base: { name: "Base", sym: "ETH", kind: "evm", mor: "base", api: "https://base.blockscout.com/api", tx: "https://basescan.org/tx/" },
   arbitrum: { name: "Arbitrum", sym: "ETH", kind: "evm", mor: "arbitrum", api: "https://arbitrum.blockscout.com/api", tx: "https://arbiscan.io/tx/" },
-  optimism: { name: "Optimism", sym: "ETH", kind: "evm", mor: "optimism", api: "https://optimism.blockscout.com/api", tx: "https://optimistic.etherscan.io/tx/" },
+  optimism: { name: "Optimism", sym: "ETH", kind: "mor", mor: "optimism", need: "moralis", tx: "https://optimistic.etherscan.io/tx/" },
   polygon: { name: "Polygon", sym: "POL", kind: "evm", id: 137, mor: "polygon", api: "https://polygon.blockscout.com/api", tx: "https://polygonscan.com/tx/" },
   ink: { name: "Ink", sym: "ETH", kind: "evm", api: "https://explorer.inkonchain.com/api", tx: "https://explorer.inkonchain.com/tx/" },
   bsc: { name: "BNB Chain", sym: "BNB", kind: "mor", mor: "bsc", need: "moralis", tx: "https://bscscan.com/tx/" },
@@ -40,10 +40,10 @@ export async function get(url, { body, headers, gap = 220, tries = 9, tell } = {
   const host = new URL(url).host, g = group(host); let lost = 0;
   for (let i = 0; ; i++) {
     const pace = Math.max(gap, slow[g] || 0), due = (lastCall[g] || 0) + pace - Date.now(); lastCall[g] = Math.max(Date.now(), (lastCall[g] || 0) + pace); if (due > 0) await wait(due);
-    let r; try { r = await fetch(url, body ? { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } } : headers ? { headers } : undefined); } catch (e) { if (++lost > 3 || i >= tries - 1) throw new Error(`${host} didn't answer. Check your connection and try again.`); await wait(1200 * 2 ** lost); continue; }
+    let r; try { r = await fetch(url, body ? { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", ...headers } } : headers ? { headers } : undefined); } catch (e) { if (++lost > 3 || i >= tries - 1) throw new Error(headers || /api-key/.test(url) ? `${host} didn't answer. Check that the key is right, then try again.` : `${host} didn't answer. Check your connection and try again.`); await wait(1200 * 2 ** lost); continue; }
     if (r.status === 429 || r.status >= 500) { if (i >= tries - 1 || (r.status !== 429 && i >= 4)) throw new Error(`${host} is busy (${r.status}). Wait a few minutes and try again.`); const ms = Math.min(45000, 2500 * 2 ** Math.min(i, 5)); if (r.status === 429) slow[g] = Math.min(3000, Math.max(gap, slow[g] || 0) * 1.6); tell?.(`The explorer is busy. Trying again in ${Math.round(ms / 1000)} seconds`); lastCall[g] = Date.now() + ms - pace; continue; }
-    const t = await r.text(); let j; try { j = JSON.parse(t); } catch { throw new Error(`${host} sent something unexpected (${r.status}).`); }
-    if (!r.ok) { const e = new Error(r.status === 401 || r.status === 403 ? `${host} didn't accept the key (${r.status}). Check it under Settings.` : j.message || j.error?.message || j.title || j.error || `${host} said ${r.status}`); e.status = r.status; e.body = j; throw e; }
+    const t = await r.text(); if (r.status === 401 || r.status === 403) { const e = new Error(`${host} didn't accept the key (${r.status}). Check it under Settings.`); e.status = r.status; throw e; } let j; try { j = JSON.parse(t); } catch { throw new Error(`${host} sent something unexpected (${r.status}).`); }
+    if (!r.ok) { const e = new Error(j.message || j.error?.message || j.title || j.error || `${host} said ${r.status}`); e.status = r.status; e.body = j; throw e; }
     return j;
   }
 }
@@ -199,7 +199,7 @@ async function xlm(w, C, ctx) {
   const first = await get(`${H}/ledgers?limit=1&order=asc`), from = first._embedded.records[0]?.closed_at?.slice(0, 10);
   const ops = await all("payments?join=transactions", "payments"), trades = await all("trades", "trades"), acc = await get(`${H}/accounts/${w.address}`).catch(() => null);
   const native = acc?.balances?.find((b) => b.asset_type === "native");
-  return { events: xlmEvents(w, ops, trades, ctx), bal: native ? { XLM: +native.balance } : null, note: `Stellar's free servers only go back to ${from}. Add anything older with the blank form under Files.`, since: from };
+  return { events: xlmEvents(w, ops, trades, ctx), bal: native ? { XLM: +native.balance } : null, note: `Stellar's free servers only go back to ${from}. Older ones can still be seen at stellar.expert. Add them with the blank form under Files.`, since: from };
 }
 
 // ---------------------------------------------------------------- Cardano, by stake key so every address in the wallet counts
