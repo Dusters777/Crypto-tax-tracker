@@ -6,7 +6,7 @@
   "description": "Reads public wallet addresses and exchange files, matches swaps and transfers, and works out US federal crypto gains for a tax year. Runs entirely in the browser.",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test test/"
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "@noble/hashes": "^2.0.0",

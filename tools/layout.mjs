@@ -13,7 +13,9 @@ export async function layout8949(bytes, year) {
   const P = await pages(bytes), d = check(P, year, "form"); if (d) return d; const want = year >= 2025 ? [["A", "B", "C", "G", "H", "I"], ["D", "E", "F", "J", "K", "L"]] : [["A", "B", "C"], ["D", "E", "F"]], out = [];
   if (P.length < 2) throw new Error("it doesn't have two pages");
   for (let k = 0; k < 2; k++) {
-    const p = P[k], rows = byRow(p.fields.filter((f) => f.t === "Tx")), head = rows[0], body = rows.filter((l) => l.length === 8), tot = rows.at(-1), boxes = {};
+    const p = P[k], tx = p.fields.filter((f) => f.t === "Tx"), rows = byRow(tx), head = rows[0], tot = rows.at(-1), boxes = {};
+    // each line has a tall description cell and seven short ones that share its bottom edge
+    const body = rows.filter((l) => l.length >= 7).map((l) => (l.length === 8 ? l : [tx.find((f) => f.r[0] < l[0].r[0] - 20 && near(f.r[1], l[0].r[1])), ...l])).filter((l) => l[0] && l.length === 8);
     if (head.length !== 2) throw new Error(`page ${k + 1} has ${head.length} name fields`); if (body.length < 8) throw new Error(`page ${k + 1} has ${body.length} full rows`); if (tot.length !== 5 && tot.length !== 4) throw new Error(`page ${k + 1} has ${tot.length} total fields`);
     for (const c of p.fields.filter((f) => f.cb)) { const l = p.text.filter((t) => t.x >= c.r[0] - 2 && t.x < c.r[2] + 30 && near(t.y + 3, mid(c.r), 8)).sort((a, b) => a.x - b.x).map((t) => t.s).join(" ").match(/\(?\b([A-L])\)/); if (l) boxes[l[1]] = c.r; }
     for (const b of want[k]) if (!boxes[b]) throw new Error(`box ${b} wasn't found on page ${k + 1}`); if (Object.keys(boxes).length !== want[k].length) throw new Error(`page ${k + 1} has boxes ${Object.keys(boxes)}`);
