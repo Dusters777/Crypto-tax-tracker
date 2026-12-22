@@ -240,7 +240,7 @@ async function dag(w, C, ctx) {
   const B = "https://be-mainnet.constellationnetwork.io", m = new Map(); let next = "", n = 0;
   do { const j = await get(`${B}/addresses/${w.address}/transactions?limit=100${next ? "&next=" + encodeURIComponent(next) : ""}`, { gap: 250, tell: ctx.tell }).catch((e) => { if (e.status === 404) return { data: [] }; throw e; }); for (const t of j.data || []) { const e = ev("constellation", w, t.hash, Math.floor(Date.parse(t.timestamp) / 1000)), q = t.amount / 1e8; if (t.source === w.address) { e.mine = 1; if (t.fee) e.fee = { a: "DAG", q: t.fee / 1e8 }; if (t.destination !== w.address) e.out.push({ a: "DAG", q, cp: t.destination }); } else e.in.push({ a: "DAG", q, cp: t.source }); m.set(t.hash, e); } n += j.data?.length || 0; ctx.tell(`Constellation: ${n} transactions read`); next = j.meta?.next && j.data?.length ? j.meta.next : ""; } while (next);
   let bal = null; try { bal = { DAG: (await get(`${B}/addresses/${w.address}/balance`)).data.balance / 1e8 }; } catch {}
-  return { events: done(m), bal };
+  return { events: done(m), bal, note: "DAG staking and node rewards, and coins held since before the 2022 network upgrade, aren't listed as transactions. If the balance is off, that's the likely reason." };
 }
 const READ = { evm, mor: moralis, btc, sol, xrp, xlm, ada, dot, dag };
 export async function pull(w, ctx) {                 // ctx: {keys, reg, tell}
