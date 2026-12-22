@@ -123,7 +123,7 @@ export function toSteps({ evs, moves }) {
     else if (x.type === "same") { fees(x); if (O.length === 1 && I.length === 1) S.push({ k: "morph", ...base, pool: O[0].w, to: I[0].w, a: O[0].a, q: O[0].q, b: I[0].a, qIn: I[0].q }); else { out(0, "", "gone"); inn(0, { why: "Same coin", unknown: 1 }); } }
     else if (x.type === "buy") { fees(x); inn(x.val + x.feeUsd, { why: "Bought", ...(x.edit.acq ? { acq: x.edit.acq } : {}) }); }
     else if (x.type === "income") { fees(x); inn(x.val, { why: "Income", income: 1 }); }
-    else if (x.type === "own" || x.type === "gift") { fees(x); inn(x.val, { why: x.type === "gift" ? "Gift" : "Bought earlier", ...(x.edit.acq ? { acq: x.edit.acq } : {}), ...(x.edit.usd == null ? { unknown: 1 } : {}) }); }
+    else if ((x.type === "own" || x.type === "gift") && I.length) { fees(x); inn(x.val, { why: x.type === "gift" ? "Gift" : "Bought earlier", ...(x.edit.acq ? { acq: x.edit.acq } : {}), ...(x.edit.usd == null ? { unknown: 1 } : {}) }); }
     else if (x.type === "unknownin") { fees(x); inn(0, { why: "Received", unknown: 1 }); }
     else if (x.type === "unpark") { fees(x); for (const y of I) { const b = x.backs[y.w + y.a] || 0; if (b > 0) S.push({ k: "move", ...base, pool: y.w + "/away", to: y.w, a: y.a, q: b, qIn: b }); if (y.q - b > 1e-12) { const v = ((x.fmv || 0) * (y.q - b)) / y.q; S.push({ k: "in", ...base, pool: y.w, a: y.a, q: y.q - b, cost: v, why: "Income", income: 1 }); } } }
     else if (x.type === "sell") { out(Math.max(0, x.val - x.feeUsd), x.label === "spent" ? "Spent" : "Sold"); fees(x); }
