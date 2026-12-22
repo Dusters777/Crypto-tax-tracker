@@ -1,0 +1,10 @@
+{
+  "name": "crypto-tax-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reads public wallet addresses and exchange files, matches swaps and transfers, and works out US federal crypto gains for a tax year. Runs entirely in the browser.",
+  "scripts": { "build": "node build.mjs", "test": "node --test test/" },
+  "dependencies": { "@noble/hashes": "^2.0.0", "@scure/base": "^2.0.0", "@scure/bip32": "^2.0.0", "fflate": "^0.8.2" },
+  "devDependencies": { "@fontsource-variable/public-sans": "^5.0.0", "esbuild": "^0.28.0" }
+}
